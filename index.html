@@ -664,8 +664,7 @@
                 </div>
                 <h3 class="text-xl font-bold text-slate-800 dark:text-slate-100">Acceso Exclusivo Docentes</h3>
                 <p class="text-xs text-slate-500 dark:text-slate-400">
-                    Ingrese la clave institucional de la I.E. N° 0148 para visualizar el registro auxiliar de notas y respuestas.<br>
-                    <span class="inline-block mt-1 font-mono bg-slate-100 dark:bg-slate-700 px-2 py-0.5 rounded text-amber-700 dark:text-amber-300">Clave por defecto: 0148MVRHT</span>
+                    Ingrese la clave institucional de la I.E. N° 0148 para visualizar el registro auxiliar de notas y respuestas.
                 </p>
                 <div class="space-y-3">
                     <input type="password" id="teacherPassInput" placeholder="Ingrese clave docente..." class="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-600 dark:bg-slate-700 text-center font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-carmesie">
@@ -766,83 +765,106 @@
     </div>
 
     <!-- MODAL GLOSARIO INTERACTIVO CON AUDIO TTS -->
+    <div id="glossaryModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-3xl max-w-md w-full border-2 border-amber-500 shadow-2xl overflow-hidden">
+            <div class="p-5 bg-amber-900 text-white flex justify-between items-center">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-book-bookmark text-amber-300 text-lg"></i>
+                    <h3 id="glossaryTitle" class="font-bold text-lg">Término del Glosario</h3>
+                </div>
+                <button onclick="closeGlossary()" class="text-white hover:text-amber-300 text-2xl font-bold leading-none">&times;</button>
+            </div>
+            <div class="p-5 space-y-4 text-sm">
+                <div>
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-carmesie dark:text-red-400">Definición</span>
+                    <p id="glossaryDef" class="mt-1 text-slate-700 dark:text-slate-200 leading-relaxed"></p>
+                </div>
+                <div class="bg-amber-50 dark:bg-slate-700/60 p-3.5 rounded-xl border border-amber-200 dark:border-slate-600">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">Ejemplo en Contexto</span>
+                    <p id="glossaryExample" class="mt-1 italic text-slate-600 dark:text-slate-300"></p>
+                </div>
+                <div class="flex justify-between items-center pt-2">
+                    <button onclick="speakGlossary()" class="bg-jungle hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-2 shadow transition">
+                        <i class="fa-solid fa-volume-high"></i> Escuchar Pronunciación
+                    </button>
+                    <button onclick="closeGlossary()" class="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-800 dark:text-slate-200 font-bold px-4 py-2 rounded-xl text-xs transition">
+                        Cerrar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- LÓGICA JAVASCRIPT COMPLETA + CONEXIÓN FIRESTORE -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        // CONFIGURACIÓN FIREBASE PARA REGISTRO AUXILIAR EN VIVO
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'retablo-ie0148-sjl';
-        let db = null;
-        let auth = null;
+        // CONFIGURACIÓN FIREBASE PARA REGISTRO AUXILIAR EN VIVO (PROYECTO: arte-45b24)
+        const firebaseConfig = {
+            apiKey: "AIzaSyDt5agB3VSLB4bZi9Um86PTnhw-tLVt2vA",
+            authDomain: "arte-45b24.firebaseapp.com",
+            projectId: "arte-45b24",
+            storageBucket: "arte-45b24.firebasestorage.app",
+            messagingSenderId: "435408419266",
+            appId: "1:435408419266:web:f36d4b3a4c8643fbddfe5b"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
         let currentUser = null;
         let studentRecords = [];
+        const recordsCollectionRef = collection(db, "registro_auxiliar_2026");
 
-        async function initCloudStorage() {
-            try {
-                if (typeof __firebase_config !== 'undefined') {
-                    const firebaseConfig = JSON.parse(__firebase_config);
-                    const app = initializeApp(firebaseConfig);
-                    db = getFirestore(app);
-                    auth = getAuth(app);
+        signInAnonymously(auth).catch((err) => {
+            console.error("Error en autenticación anónima:", err);
+        });
 
-                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                        await signInWithCustomToken(auth, __initial_auth_token);
-                    } else {
-                        await signInAnonymously(auth);
-                    }
-
-                    onAuthStateChanged(auth, (user) => {
-                        currentUser = user;
-                        if (user) {
-                            subscribeToStudentRecords();
-                        }
-                    });
-                }
-            } catch (err) {
-                console.error("Error inicializando almacenamiento en nube:", err);
+        onAuthStateChanged(auth, (user) => {
+            currentUser = user;
+            if (user) {
+                subscribeToStudentRecords();
             }
-        }
+        });
 
         function subscribeToStudentRecords() {
-            if (!db || !currentUser) return;
-            const recordsRef = collection(db, 'artifacts', appId, 'public', 'data', 'registro_auxiliar_2026');
-            onSnapshot(recordsRef, (snapshot) => {
+            onSnapshot(recordsCollectionRef, (snapshot) => {
                 studentRecords = [];
                 snapshot.forEach((docSnap) => {
                     studentRecords.push({ id: docSnap.id, ...docSnap.data() });
                 });
                 // Ordenar en memoria por fecha más reciente
                 studentRecords.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-                renderTeacherTable();
+                if (typeof window.renderTeacherTable === "function") {
+                    window.renderTeacherTable();
+                }
             }, (error) => {
-                console.error("Error escuchando registros:", error);
+                console.error("Error escuchando registros en Firestore:", error);
             });
         }
 
         window.saveStudentEvaluationToCloud = async function(recordPayload) {
-            // Guardar también en memoria local inmediata por si no hay red
-            studentRecords.unshift(recordPayload);
-            renderTeacherTable();
-
-            if (!db || !currentUser) return;
             try {
-                const recordsRef = collection(db, 'artifacts', appId, 'public', 'data', 'registro_auxiliar_2026');
-                await addDoc(recordsRef, {
+                await addDoc(recordsCollectionRef, {
                     ...recordPayload,
-                    uid: currentUser.uid
+                    uid: currentUser ? currentUser.uid : null
                 });
             } catch (err) {
-                console.error("Error guardando calificación en la nube:", err);
+                console.error("Error guardando calificación en Firestore:", err);
+                // Respaldo en memoria local si hay fallo de red o permisos
+                studentRecords.unshift(recordPayload);
+                if (typeof window.renderTeacherTable === "function") {
+                    window.renderTeacherTable();
+                }
             }
         };
 
         window.getStudentRecords = function() {
             return studentRecords;
         };
-
-        initCloudStorage();
     </script>
 
     <script>
@@ -1226,7 +1248,7 @@
                 renderTeacherTable();
             } else {
                 playSound('error');
-                showToast("Clave incorrecta. Intente con 0148MVRHT", "error");
+                showToast("Clave incorrecta. Verifique con el docente responsable.", "error");
             }
         }
 
