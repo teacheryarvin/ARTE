@@ -43,11 +43,27 @@
             background-image: repeating-linear-gradient(45deg, #BE123C 0, #BE123C 10px, #F59E0B 10px, #F59E0B 20px, #047857 20px, #047857 30px);
         }
 
-        /* Estilos de impresión para diploma */
+        /* Estilos de impresión para diploma individual y lote docente */
         @media print {
             body * { visibility: hidden; }
-            #diplomaContainer, #diplomaContainer * { visibility: visible; }
-            #diplomaContainer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: none !important; }
+            body:not(.printing-batch) #diplomaContainer,
+            body:not(.printing-batch) #diplomaContainer * { visibility: visible; }
+            body:not(.printing-batch) #diplomaContainer {
+                position: absolute; left: 0; top: 0; width: 100%; border: none !important;
+            }
+            body.printing-batch #batchDiplomasPrintContainer,
+            body.printing-batch #batchDiplomasPrintContainer * { visibility: visible; }
+            body.printing-batch #batchDiplomasPrintContainer {
+                position: absolute; left: 0; top: 0; width: 100%; display: block !important;
+            }
+            .batch-diploma-page {
+                page-break-after: always;
+                break-after: page;
+            }
+            .batch-diploma-page:last-child {
+                page-break-after: auto;
+                break-after: auto;
+            }
             .no-print { display: none !important; }
         }
     </style>
@@ -714,6 +730,9 @@
                             <input type="checkbox" id="singleSubmissionToggle" checked onchange="toggleSingleSubmission(this.checked)" class="w-4 h-4 text-carmesie rounded focus:ring-carmesie">
                             <span>Envío único por alumno</span>
                         </label>
+                        <button onclick="printFilteredDiplomasBatch()" class="bg-gold hover:bg-amber-600 text-white font-bold px-4 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-2 shadow transition" title="Imprimir o guardar en PDF los diplomas de todos los alumnos mostrados">
+                            <i class="fa-solid fa-award"></i> Diplomas (Lote PDF)
+                        </button>
                         <button onclick="exportRegisterCSV()" class="bg-jungle hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-2 shadow transition">
                             <i class="fa-solid fa-file-excel"></i> Exportar Registro (CSV)
                         </button>
@@ -751,6 +770,9 @@
             </div>
         </article>
     </main>
+
+    <!-- CONTENEDOR OCULTO PARA IMPRESIÓN DE DIPLOMAS EN LOTE (DOCENTE) -->
+    <div id="batchDiplomasPrintContainer" class="hidden"></div>
 
     <!-- MODAL DETALLE DE RESPUESTAS DEL ESTUDIANTE (PARA DOCENTE) -->
     <div id="studentDetailModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
@@ -1438,6 +1460,9 @@
                         <td class="p-3 text-[11px] text-slate-500">${rec.dateStr || ''}</td>
                         <td class="p-3 text-center whitespace-nowrap">
                             <div class="inline-flex items-center gap-1.5">
+                                <button onclick="openStudentDiplomaFromAdmin(${idx})" class="bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1 rounded-lg text-xs font-semibold shadow-sm" title="Ver / Imprimir Diploma del estudiante">
+                                    <i class="fa-solid fa-award"></i>
+                                </button>
                                 <button onclick="openStudentDetail(${idx})" class="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded-lg text-xs font-semibold shadow-sm" title="Ver respuestas">
                                     <i class="fa-solid fa-eye"></i>
                                 </button>
@@ -1451,16 +1476,113 @@
             }).join('');
         }
 
-        function openStudentDetail(filteredIndex) {
-            const allRecords = window.getStudentRecords();
+        function getFilteredTeacherRecords() {
+            const allRecords = window.getStudentRecords ? window.getStudentRecords() : [];
             const searchQuery = (document.getElementById('filterNameInput')?.value || '').toLowerCase();
             const gradeFilter = document.getElementById('filterGradeSelect')?.value || 'ALL';
-            const filtered = allRecords.filter(rec => {
+            return allRecords.filter(rec => {
                 const matchesName = (rec.studentName || '').toLowerCase().includes(searchQuery);
                 const matchesGrade = gradeFilter === 'ALL' || rec.studentGrade === gradeFilter;
                 return matchesName && matchesGrade;
             });
+        }
 
+        function openStudentDiplomaFromAdmin(filteredIndex) {
+            const filtered = getFilteredTeacherRecords();
+            const record = filtered[filteredIndex];
+            if (!record) return;
+
+            document.getElementById('diplomaStudentName').innerText = record.studentName || '[Nombre del Estudiante]';
+            document.getElementById('diplomaScore').innerText = `${record.score ?? '--'} / 20`;
+            document.getElementById('diplomaStars').innerText = `${record.stars || 0} ★`;
+            const onlyDate = (record.dateStr || '').split(' ')[0] || new Date().toLocaleDateString('es-PE');
+            document.getElementById('diplomaDate').innerText = onlyDate;
+
+            switchTab('diploma');
+            playSound('success');
+            showToast(`Diploma listo para imprimir: ${record.studentName}`, "success");
+        }
+
+        function printFilteredDiplomasBatch() {
+            const filtered = getFilteredTeacherRecords();
+            if (filtered.length === 0) {
+                showToast("No hay estudiantes filtrados para generar diplomas.", "error");
+                return;
+            }
+
+            const batchContainer = document.getElementById('batchDiplomasPrintContainer');
+            batchContainer.innerHTML = filtered.map(rec => {
+                const onlyDate = (rec.dateStr || '').split(' ')[0] || new Date().toLocaleDateString('es-PE');
+                return `
+                    <div class="batch-diploma-page bg-amber-50 text-slate-900 border-8 double border-amber-600 p-8 sm:p-12 rounded-3xl relative overflow-hidden max-w-3xl mx-auto my-4 text-center">
+                        <div class="w-full h-3 andean-border rounded-full mb-6"></div>
+                        <div class="flex items-center justify-center gap-4 mb-4">
+                            <div class="w-16 h-20">
+                                <svg viewBox="0 0 200 240" class="w-full h-full">
+                                    <path d="M 20,120 C 10,60 50,20 90,10 M 180,120 C 190,60 150,20 110,10" fill="none" stroke="#047857" stroke-width="8"/>
+                                    <path d="M 30,30 L 170,30 L 170,130 C 170,180 100,220 100,220 C 100,220 30,180 30,130 Z" fill="#BE123C" stroke="#F59E0B" stroke-width="6"/>
+                                    <path d="M 75,32 L 125,32 L 125,200 C 110,208 100,213 100,213 C 100,213 90,208 75,200 Z" fill="#FFFFFF"/>
+                                    <circle cx="100" cy="70" r="22" fill="#F59E0B"/>
+                                    <path d="M 90,110 L 115,105 L 120,130 L 105,150 L 85,130 Z" fill="#047857"/>
+                                    <text x="100" y="132" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">148</text>
+                                    <rect x="20" y="195" width="160" height="25" rx="5" fill="#1E3A8A"/>
+                                    <text x="100" y="212" font-size="11" font-weight="bold" fill="#FFFFFF" text-anchor="middle">MVRHT - S.J.L.</text>
+                                </svg>
+                            </div>
+                            <div>
+                                <h2 class="text-xl font-bold text-red-800 uppercase tracking-wider">I.E. N° 0148 "Maestro Víctor Raúl Haya de la Torre"</h2>
+                                <p class="text-xs text-amber-800 font-semibold">San Juan de Lurigancho • Aula de Innovación Pedagógica • 2026</p>
+                            </div>
+                        </div>
+                        <h1 class="text-3xl sm:text-4xl font-serif font-black text-amber-900 tracking-wide uppercase my-2">DIPLOMA DE HONOR</h1>
+                        <p class="text-sm font-semibold text-slate-600 uppercase tracking-widest">Conferido Orgullosamente a:</p>
+                        <div class="my-4 border-b-2 border-amber-400 pb-2">
+                            <h3 class="text-2xl sm:text-3xl font-serif font-bold text-red-900 italic">${rec.studentName || ''}</h3>
+                            <p class="text-xs font-bold text-slate-600 mt-1">${rec.studentGrade || ''}</p>
+                        </div>
+                        <p class="text-xs sm:text-sm text-slate-700 leading-relaxed max-w-xl mx-auto">
+                            Por haber culminado exitosamente la unidad de aprendizaje interactiva sobre el <strong class="text-red-800">Retablo Ayacuchano: Historia, Cosmovisión y Resiliencia Comunitaria</strong>, demostrando un nivel destacado de logro en Arte y Cultura.
+                        </p>
+                        <div class="grid grid-cols-3 gap-2 max-w-md mx-auto my-6 bg-amber-100/70 p-3 rounded-2xl border border-amber-300">
+                            <div>
+                                <span class="block text-[10px] font-bold text-slate-500 uppercase">Estrellas</span>
+                                <span class="font-black text-amber-700 text-lg">${rec.stars || 0} ★</span>
+                            </div>
+                            <div>
+                                <span class="block text-[10px] font-bold text-slate-500 uppercase">Nota Evaluación</span>
+                                <span class="font-black text-red-800 text-lg">${rec.score ?? '--'} / 20</span>
+                            </div>
+                            <div>
+                                <span class="block text-[10px] font-bold text-slate-500 uppercase">Fecha</span>
+                                <span class="font-bold text-slate-700 text-xs">${onlyDate}</span>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-8 pt-8 border-t border-amber-300 mt-6 text-xs text-slate-700">
+                            <div class="flex flex-col items-center">
+                                <div class="w-32 border-b border-slate-500 mb-1"></div>
+                                <span class="font-bold">Docente de Arte y Cultura</span>
+                                <span class="text-[10px]">I.E. N° 0148 MVRHT</span>
+                            </div>
+                            <div class="flex flex-col items-center">
+                                <div class="w-32 border-b border-slate-500 mb-1"></div>
+                                <span class="font-bold">Aula de Innovación Pedagógica</span>
+                                <span class="text-[10px]">S.J.L. - Nivel Secundaria</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            document.body.classList.add('printing-batch');
+            window.print();
+            setTimeout(() => {
+                document.body.classList.remove('printing-batch');
+                batchContainer.innerHTML = '';
+            }, 500);
+        }
+
+        function openStudentDetail(filteredIndex) {
+            const filtered = getFilteredTeacherRecords();
             const record = filtered[filteredIndex];
             if (!record) return;
 
