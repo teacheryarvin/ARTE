@@ -43,22 +43,54 @@
             background-image: repeating-linear-gradient(45deg, #BE123C 0, #BE123C 10px, #F59E0B 10px, #F59E0B 20px, #047857 20px, #047857 30px);
         }
 
-        /* Estilos de impresión para diploma individual y lote docente */
+        /* Estilos de impresión en formato A4 para diploma individual y lote docente */
         @media print {
+            @page {
+                size: A4 portrait;
+                margin: 12mm;
+            }
+            html, body {
+                width: 210mm;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+            }
             body * { visibility: hidden; }
             body:not(.printing-batch) #diplomaContainer,
             body:not(.printing-batch) #diplomaContainer * { visibility: visible; }
             body:not(.printing-batch) #diplomaContainer {
-                position: absolute; left: 0; top: 0; width: 100%; border: none !important;
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 186mm !important;
+                max-width: 186mm !important;
+                min-height: 270mm;
+                margin: 0 auto !important;
+                padding: 12mm !important;
+                box-sizing: border-box;
+                box-shadow: none !important;
             }
             body.printing-batch #batchDiplomasPrintContainer,
             body.printing-batch #batchDiplomasPrintContainer * { visibility: visible; }
             body.printing-batch #batchDiplomasPrintContainer {
-                position: absolute; left: 0; top: 0; width: 100%; display: block !important;
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 210mm !important;
+                display: block !important;
             }
             .batch-diploma-page {
+                width: 186mm !important;
+                max-width: 186mm !important;
+                min-height: 270mm;
+                margin: 0 auto !important;
+                padding: 12mm !important;
+                box-sizing: border-box;
                 page-break-after: always;
                 break-after: page;
+                page-break-inside: avoid;
+                break-inside: avoid;
+                box-shadow: none !important;
             }
             .batch-diploma-page:last-child {
                 page-break-after: auto;
