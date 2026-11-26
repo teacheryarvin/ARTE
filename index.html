@@ -43,14 +43,14 @@
             background-image: repeating-linear-gradient(45deg, #BE123C 0, #BE123C 10px, #F59E0B 10px, #F59E0B 20px, #047857 20px, #047857 30px);
         }
 
-        /* Estilos de impresión en formato A4 para diploma individual y lote docente */
+        /* Estilos de impresión en formato A4 HORIZONTAL para diploma individual y lote docente */
         @media print {
             @page {
-                size: A4 portrait;
-                margin: 12mm;
+                size: A4 landscape;
+                margin: 10mm;
             }
             html, body {
-                width: 210mm;
+                width: 297mm;
                 margin: 0 !important;
                 padding: 0 !important;
                 background: #ffffff !important;
@@ -62,11 +62,11 @@
                 position: absolute;
                 left: 0;
                 top: 0;
-                width: 186mm !important;
-                max-width: 186mm !important;
-                min-height: 270mm;
+                width: 277mm !important;
+                max-width: 277mm !important;
+                min-height: 188mm;
                 margin: 0 auto !important;
-                padding: 12mm !important;
+                padding: 10mm 14mm !important;
                 box-sizing: border-box;
                 box-shadow: none !important;
             }
@@ -76,15 +76,15 @@
                 position: absolute;
                 left: 0;
                 top: 0;
-                width: 210mm !important;
+                width: 297mm !important;
                 display: block !important;
             }
             .batch-diploma-page {
-                width: 186mm !important;
-                max-width: 186mm !important;
-                min-height: 270mm;
+                width: 277mm !important;
+                max-width: 277mm !important;
+                min-height: 188mm;
                 margin: 0 auto !important;
-                padding: 12mm !important;
+                padding: 10mm 14mm !important;
                 box-sizing: border-box;
                 page-break-after: always;
                 break-after: page;
