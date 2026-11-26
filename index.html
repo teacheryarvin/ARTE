@@ -709,7 +709,11 @@
                             <option value="5° de Secundaria">5° de Secundaria</option>
                         </select>
                     </div>
-                    <div class="flex gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <label class="flex items-center gap-2 bg-amber-50 dark:bg-slate-700 border border-amber-300 dark:border-slate-600 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-amber-950 dark:text-amber-100 cursor-pointer select-none" title="Limita a un solo envío por estudiante (mismo nombre y grado)">
+                            <input type="checkbox" id="singleSubmissionToggle" checked onchange="toggleSingleSubmission(this.checked)" class="w-4 h-4 text-carmesie rounded focus:ring-carmesie">
+                            <span>Envío único por alumno</span>
+                        </label>
                         <button onclick="exportRegisterCSV()" class="bg-jungle hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-2 shadow transition">
                             <i class="fa-solid fa-file-excel"></i> Exportar Registro (CSV)
                         </button>
@@ -733,7 +737,7 @@
                                     <th class="p-3 text-center">Nivel CNEB</th>
                                     <th class="p-3 text-center">Estrellas</th>
                                     <th class="p-3">Fecha / Hora</th>
-                                    <th class="p-3 text-center">Detalle</th>
+                                    <th class="p-3 text-center">Acciones</th>
                                 </tr>
                             </thead>
                             <tbody id="teacherTableBody" class="divide-y divide-slate-200 dark:divide-slate-700">
@@ -799,7 +803,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, onSnapshot, deleteDoc, doc, getDocs, query, where, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // CONFIGURACIÓN FIREBASE PARA REGISTRO AUXILIAR EN VIVO (PROYECTO: arte-45b24)
         const firebaseConfig = {
@@ -858,6 +862,83 @@
                 studentRecords.unshift(recordPayload);
                 if (typeof window.renderTeacherTable === "function") {
                     window.renderTeacherTable();
+                }
+            }
+        };
+
+        let singleSubmissionEnabled = true;
+        const settingsDocRef = doc(db, "configuracion_evaluacion", "ajustes_2026");
+
+        function subscribeToSettings() {
+            onSnapshot(settingsDocRef, (snap) => {
+                if (snap.exists() && typeof snap.data().singleSubmissionEnabled === "boolean") {
+                    singleSubmissionEnabled = snap.data().singleSubmissionEnabled;
+                }
+                if (typeof window.syncSingleSubmissionUI === "function") {
+                    window.syncSingleSubmissionUI(singleSubmissionEnabled);
+                }
+            }, (err) => {
+                console.error("Error escuchando ajustes:", err);
+            });
+        }
+
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                subscribeToSettings();
+            }
+        });
+
+        window.setSingleSubmissionSetting = async function(enabled) {
+            singleSubmissionEnabled = Boolean(enabled);
+            if (typeof window.syncSingleSubmissionUI === "function") {
+                window.syncSingleSubmissionUI(singleSubmissionEnabled);
+            }
+            try {
+                await setDoc(settingsDocRef, { singleSubmissionEnabled: singleSubmissionEnabled }, { merge: true });
+            } catch (err) {
+                console.error("Error guardando ajuste de envío único:", err);
+            }
+        };
+
+        window.isSingleSubmissionEnabled = function() {
+            return singleSubmissionEnabled;
+        };
+
+        window.hasAlreadySubmittedInCloud = async function(normalizedName, studentGrade) {
+            if (!singleSubmissionEnabled) return false;
+            try {
+                const q = query(
+                    recordsCollectionRef,
+                    where("normalizedName", "==", normalizedName),
+                    where("studentGrade", "==", studentGrade)
+                );
+                const snap = await getDocs(q);
+                if (!snap.empty) return true;
+            } catch (err) {
+                console.error("Error verificando envío previo en Firestore:", err);
+            }
+            return studentRecords.some(
+                (r) => (r.normalizedName || (r.studentName || "").trim().toLowerCase()) === normalizedName && r.studentGrade === studentGrade
+            );
+        };
+
+        window.deleteStudentRecordFromCloud = async function(recordId, indexFallback) {
+            try {
+                if (recordId) {
+                    await deleteDoc(doc(db, "registro_auxiliar_2026", recordId));
+                } else if (typeof indexFallback === "number" && studentRecords[indexFallback]) {
+                    studentRecords.splice(indexFallback, 1);
+                    if (typeof window.renderTeacherTable === "function") {
+                        window.renderTeacherTable();
+                    }
+                }
+            } catch (err) {
+                console.error("Error eliminando registro en Firestore:", err);
+                if (typeof indexFallback === "number" && studentRecords[indexFallback]) {
+                    studentRecords.splice(indexFallback, 1);
+                    if (typeof window.renderTeacherTable === "function") {
+                        window.renderTeacherTable();
+                    }
                 }
             }
         };
@@ -1161,13 +1242,32 @@
             `).join('');
         }
 
-        function evaluateQuiz() {
+        async function evaluateQuiz() {
             const studentName = document.getElementById('studentName').value.trim();
             const studentGrade = document.getElementById('studentGrade').value;
 
             if (!studentName || !studentGrade) {
                 showToast("Por favor ingresa los datos completos (Apellidos, Nombres y Grado) antes de enviar.", "error");
                 return;
+            }
+
+            const normalizedName = studentName.toLowerCase().replace(/\s+/g, " ");
+            const localLockKey = `retablo_enviado_${normalizedName}_${studentGrade}`;
+            const singleMode = window.isSingleSubmissionEnabled ? window.isSingleSubmissionEnabled() : true;
+
+            if (singleMode) {
+                if (localStorage.getItem(localLockKey)) {
+                    showToast("Ya enviaste esta evaluación desde este dispositivo con ese nombre y grado. Solo se permite un envío.", "error");
+                    return;
+                }
+                if (window.hasAlreadySubmittedInCloud) {
+                    const existsInCloud = await window.hasAlreadySubmittedInCloud(normalizedName, studentGrade);
+                    if (existsInCloud) {
+                        localStorage.setItem(localLockKey, "1");
+                        showToast("Este estudiante ya registró su evaluación. Solo se permite enviar una sola vez.", "error");
+                        return;
+                    }
+                }
             }
 
             let correctCount = 0;
@@ -1202,10 +1302,15 @@
             const now = new Date();
             const formattedDate = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
+            if (singleMode) {
+                localStorage.setItem(localLockKey, "1");
+            }
+
             // Guardar en Registro Auxiliar del Docente (Nube)
             if (window.saveStudentEvaluationToCloud) {
                 window.saveStudentEvaluationToCloud({
                     studentName: studentName.toUpperCase(),
+                    normalizedName: normalizedName,
                     studentGrade: studentGrade,
                     correctCount: correctCount,
                     totalQuestions: quizData.length,
@@ -1258,6 +1363,30 @@
             document.getElementById('teacherDashboard').classList.add('hidden');
         }
 
+        function syncSingleSubmissionUI(enabled) {
+            const toggle = document.getElementById('singleSubmissionToggle');
+            if (toggle) toggle.checked = Boolean(enabled);
+        }
+
+        function toggleSingleSubmission(enabled) {
+            if (window.setSingleSubmissionSetting) {
+                window.setSingleSubmissionSetting(enabled);
+            }
+            showToast(
+                enabled
+                    ? "Envío único activado: cada alumno solo podrá enviar una vez."
+                    : "Envío múltiple activado: se permiten varios envíos por alumno.",
+                "info"
+            );
+        }
+
+        async function deleteStudentRecord(docId, idx) {
+            if (!window.deleteStudentRecordFromCloud) return;
+            await window.deleteStudentRecordFromCloud(docId, idx);
+            playSound('success');
+            showToast("Registro eliminado correctamente.", "success");
+        }
+
         function renderTeacherTable() {
             const tbody = document.getElementById('teacherTableBody');
             if (!tbody || !window.getStudentRecords) return;
@@ -1307,10 +1436,15 @@
                         <td class="p-3 text-center"><span class="px-2 py-1 rounded-full text-[11px] font-bold ${badgeColor}">${rec.cnebLevel || ''}</span></td>
                         <td class="p-3 text-center font-bold text-amber-600">${rec.stars || 0} ★</td>
                         <td class="p-3 text-[11px] text-slate-500">${rec.dateStr || ''}</td>
-                        <td class="p-3 text-center">
-                            <button onclick="openStudentDetail(${idx})" class="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded-lg text-xs font-semibold shadow-sm">
-                                <i class="fa-solid fa-eye mr-1"></i> Ver
-                            </button>
+                        <td class="p-3 text-center whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1.5">
+                                <button onclick="openStudentDetail(${idx})" class="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded-lg text-xs font-semibold shadow-sm" title="Ver respuestas">
+                                    <i class="fa-solid fa-eye"></i>
+                                </button>
+                                <button onclick="deleteStudentRecord('${rec.id || ''}', ${idx})" class="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-lg text-xs font-semibold shadow-sm" title="Eliminar envío">
+                                    <i class="fa-solid fa-trash"></i>
+                                </button>
+                            </div>
                         </td>
                     </tr>
                 `;
